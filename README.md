@@ -1,7 +1,7 @@
 # PR_ProyectoFinal
 Proyecto de Programación de Redes
 
-Aplicación cliente-servidor en Java, implementando comunicación concurrente mediante sockets TCP, UDP Unicast, Multicast UDP, canales seguros SSL/TLS y BD (MySQL).
+Aplicación cliente-servidor en Java, implementando comunicación concurrente mediante sockets TCP, UDP Unicast, Multicast UDP, canales seguros SSL/TLS y BD (PostgreSQL).
 
 ## Integrantes
 - Luis Gerardo Ambrocio Montan
@@ -20,7 +20,7 @@ Aplicación cliente-servidor en Java, implementando comunicación concurrente me
 ## Requisitos y Dependencias
 - **Lenguaje:** Java (JDK 22)
 - **IDE / Construcción:** Apache NetBeans / Maven
-- **Base de Datos:** MySQL
+- **Base de Datos:** PostgreSQL
 
 ---
 
