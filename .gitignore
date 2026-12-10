@@ -43,3 +43,11 @@ build/
 
 ### Mac OS ###
 .DS_Store
+
+# Archivos compilados de Java
+*.class
+/out/
+/target/
+
+# Configuracion local de IntelliJ
+/.idea/misc.xmlS
