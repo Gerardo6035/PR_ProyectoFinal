@@ -183,14 +183,14 @@ VALUES
 ('Xavi Hernández', 'España', 'FC Barcelona', 'LaLiga', 'MC', 99, 91, 98, 79, 'EPICO', 'MC/EPICOS/MC_EPIC_xavi-efhub.png'),
 
 -- PORTEROS - DESTACADOS
-('Ederson Moraes', 'Brasil', 'Manchester City', 'Premier League', 'PT', 90, 17, 40, 94, 'DESTACADO', 'PT/DESTACADO/PT_DES_ederson-moraes-efhub.png'),
-('Esteban Andrada', 'Argentina', 'Monterrey', 'Liga MX', 'PT', 90, 13, 28, 89, 'DESTACADO', 'PT/DESTACADO/PT_DES_esteban-andrada-efhub.png'),
-('Guillermo Ochoa', 'México', 'Club América', 'Liga MX', 'PT', 90, 12, 30, 91, 'DESTACADO', 'PT/DESTACADO/PT_DES_guillermo-ochoa-efhub.png'),
-('Jan Oblak', 'Eslovenia', 'Atlético de Madrid', 'LaLiga', 'PT', 90, 10, 34, 96, 'DESTACADO', 'PT/DESTACADO/PT_DES_jan-oblak-efhub.png'),
-('Joan García', 'España', 'FC Barcelona', 'LaLiga', 'PT', 90, 12, 35, 90, 'DESTACADO', 'PT/DESTACADO/PT_DES_joan-garcia-efhub.png'),
-('Thibaut Courtois', 'Bélgica', 'Real Madrid', 'LaLiga', 'PT', 90, 13, 36, 97, 'DESTACADO', 'PT/DESTACADO/PT_DES_thibaut-courtois-efhub.png'),
-('Yann Sommer', 'Suiza', 'Borussia Mönchengladbach', 'Bundesliga', 'PT', 90, 16, 37, 93, 'DESTACADO', 'PT/DESTACADO/PT_DES_yann-sommer-efhub.png'),
-('Camilo Vargas', 'Colombia', 'Atlas', 'Liga MX', 'PT', 90, 14, 32, 92, 'DESTACADO', 'PT/DESTACADO/PT_DES_camilo-vargas-efhub.png'),
+('Ederson Moraes', 'Brasil', 'Manchester City', 'Premier League', 'PT', 90, 17, 40, 94, 'DESTACADO', 'PT/DESTACADOS/PT_DES_ederson-moraes-efhub.png'),
+('Esteban Andrada', 'Argentina', 'Monterrey', 'Liga MX', 'PT', 90, 13, 28, 89, 'DESTACADO', 'PT/DESTACADOS/PT_DES_esteban-andrada-efhub.png'),
+('Guillermo Ochoa', 'México', 'Club América', 'Liga MX', 'PT', 90, 12, 30, 91, 'DESTACADO', 'PT/DESTACADOS/PT_DES_guillermo-ochoa-efhub.png'),
+('Jan Oblak', 'Eslovenia', 'Atlético de Madrid', 'LaLiga', 'PT', 90, 10, 34, 96, 'DESTACADO', 'PT/DESTACADOS/PT_DES_jan-oblak-efhub.png'),
+('Joan García', 'España', 'FC Barcelona', 'LaLiga', 'PT', 90, 12, 35, 90, 'DESTACADO', 'PT/DESTACADOS/PT_DES_joan-garcia-efhub.png'),
+('Thibaut Courtois', 'Bélgica', 'Real Madrid', 'LaLiga', 'PT', 90, 13, 36, 97, 'DESTACADO', 'PT/DESTACADOS/PT_DES_thibaut-courtois-efhub.png'),
+('Yann Sommer', 'Suiza', 'Borussia Mönchengladbach', 'Bundesliga', 'PT', 90, 16, 37, 93, 'DESTACADO', 'PT/DESTACADOS/PT_DES_yann-sommer-efhub.png'),
+('Camilo Vargas', 'Colombia', 'Atlas', 'Liga MX', 'PT', 90, 14, 32, 92, 'DESTACADO', 'PT/DESTACADOS/PT_DES_camilo-vargas-efhub.png'),
 
 -- PORTEROS - EPICOS
 ('David Seaman', 'Inglaterra', 'Arsenal', 'Premier League', 'PT', 99, 12, 35, 94, 'EPICO', 'PT/EPICOS/PT_EPIC_david-seaman-efhub.png'),
