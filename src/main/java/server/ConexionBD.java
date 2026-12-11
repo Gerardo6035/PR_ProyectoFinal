@@ -17,7 +17,8 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
-public class ConexionBD{
+public class ConexionBD
+{
 
     private static final String URL_PREDETERMINADA = "jdbc:postgresql://localhost:5432/efootball_bits";
     private static final String DRIVER_PREDETERMINADO = "org.postgresql.Driver";
@@ -58,7 +59,8 @@ public class ConexionBD{
         }
     }
 
-    private static String obtenerConfiguracion(String variable, String propiedad, String valorPredeterminado) {
+    private static String obtenerConfiguracion(String variable, String propiedad, String valorPredeterminado)
+    {
         String valor = System.getenv(variable);
         if (valor == null || valor.trim().isEmpty())
         {
@@ -181,7 +183,6 @@ public class ConexionBD{
         try (Connection conn = conectar();
              PreparedStatement ps = conn.prepareStatement(sql))
         {
-
             ps.setInt(1, idUsuario);
             try (ResultSet rs = ps.executeQuery())
             {
