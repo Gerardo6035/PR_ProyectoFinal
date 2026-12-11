@@ -44,10 +44,10 @@ public class PRProyServer
     static
     {
         LIBRO_EMOJIS.put("BUENA!", "[BUENA!] Que Cartaza!");
-        LIBRO_EMOJIS.put("UFF!", "[UFF!] Imparable!");
-        LIBRO_EMOJIS.put("CRACK!", "[CRACK!] Jugador de otro nivel!");
-        LIBRO_EMOJIS.put("MURO DEFENSIVO!", "[MURO!] No pasas por aqui!");
-        LIBRO_EMOJIS.put("BUEN PARTIDO!", "[GG!] Gran partido Pibe!");
+        LIBRO_EMOJIS.put("UFF!", "[UFF!] Imparable en la cancha!");
+        LIBRO_EMOJIS.put("CRACK!", "[CRACK!] Jugada de otro nivel!");
+        LIBRO_EMOJIS.put("MURO DEFENSIVO!", "[MURO!] Nadie pasa por aqui!");
+        LIBRO_EMOJIS.put("BUEN PARTIDO!", "[GG!] Gran partido, rival!");
     }
 
     //Direcciones UDP de clientes conectados para reenviar emojis
@@ -92,7 +92,20 @@ public class PRProyServer
     public static void main(String[] args)
     {
         //Configuracion de la llave(Keystore)
-        String contrasenaKeystore = cargarPropiedades().getProperty("pr.keystore_password");
+        String contrasenaKeystore = System.getenv("KEYSTORE_PASSWORD");
+        if (contrasenaKeystore == null || contrasenaKeystore.trim().isEmpty())
+        {
+            contrasenaKeystore = System.getProperty("KEYSTORE_PASSWORD");
+        }
+        if (contrasenaKeystore == null || contrasenaKeystore.trim().isEmpty())
+        {
+            contrasenaKeystore = cargarPropiedades().getProperty("pr.keystore_password");
+        }
+        if (contrasenaKeystore == null || contrasenaKeystore.trim().isEmpty())
+        {
+            System.err.println("Configura KEYSTORE_PASSWORD o pr.keystore_password en config/pr.properties.");
+            return;
+        }
 
         System.setProperty("javax.net.ssl.keyStore", "config/keystore.jks");
         System.setProperty("javax.net.ssl.keyStorePassword", contrasenaKeystore.trim());
@@ -175,6 +188,7 @@ public class PRProyServer
             SSLServerSocketFactory ssf = (SSLServerSocketFactory) SSLServerSocketFactory.getDefault();
             try (SSLServerSocket servidorSSL = (SSLServerSocket) ssf.createServerSocket(PUERTO_SSL))
             {
+                servidorSSL.setEnabledProtocols(new String[]{"TLSv1.3", "TLSv1.2"});
                 System.out.println("Servidor seguro SSL/TLS escuchando en el puerto: " + PUERTO_SSL);
                 System.out.println("Canal Multicast configurado en " + IP_GRUPO + ":" + PUERTO_MULTICAST);
 
@@ -373,7 +387,7 @@ public class PRProyServer
             switch (comando)
             {
                 case "PERFIL":
-                    return ConexionBD.consultarPerfil(idUsuario);
+                return ConexionBD.consultarPerfil(idUsuario);
 
                 case "DRAFT":
                     if (partes.length != 3)
@@ -425,52 +439,52 @@ public class PRProyServer
                     }
 
                 case "BORRADOR":
-                    return ConexionBD.consultarFormacion(obtenerBorradorCopia(idUsuario));
+                return ConexionBD.consultarFormacion(obtenerBorradorCopia(idUsuario));
 
                 case "EQUIPO_DUELO":
-                    return ConexionBD.consultarFormacion(obtenerBorradorCopia(idUsuario));
+                return ConexionBD.consultarFormacion(obtenerBorradorCopia(idUsuario));
 
                 case "JUGADORES":
-                    return ConexionBD.consultarFutbolistas();
+                return ConexionBD.consultarFutbolistas();
 
                 case "IMAGEN":
                     if (partes.length != 2)
                     {
                         return "ERROR|Usa IMAGEN|ruta_relativa";
                     }
-                    return responderImagen(partes[1]);
+                return responderImagen(partes[1]);
 
                 case "RANKING":
-                    return ConexionBD.consultarRanking();
+                return ConexionBD.consultarRanking();
 
                 case "BUSCAR_DUELO":
-                    return buscarDuelo(idUsuario, username);
+                return buscarDuelo(idUsuario, username);
 
                 case "CANCELAR_DUELO":
-                    return cancelarDuelo(idUsuario);
+                return cancelarDuelo(idUsuario);
 
                 case "ESTADO_DUELO":
-                    return consultarEstadoDuelo(idUsuario);
+                return consultarEstadoDuelo(idUsuario);
 
                 case "ATACAR":
                     if (partes.length != 3)
                     {
                         return "ERROR|Usa ATACAR|id_carta|atributo";
                     }
-                    return procesarAtaque(idUsuario, partes[1], partes[2]);
+                return procesarAtaque(idUsuario, partes[1], partes[2]);
 
                 case "DEFENDER":
                     if (partes.length != 2)
                     {
                         return "ERROR|Usa DEFENDER|id_carta";
                     }
-                    return procesarDefensa(idUsuario, partes[1]);
+                return procesarDefensa(idUsuario, partes[1]);
 
                 case "SALIR_DUELO":
-                    return salirDeDuelo(idUsuario);
+                return salirDeDuelo(idUsuario);
 
                 default:
-                    return "ERROR|Comando no reconocido: " + comando;
+                return "ERROR|Comando no reconocido: " + comando;
             }
         }
     }
@@ -520,13 +534,13 @@ public class PRProyServer
             switch (comando)
             {
                 case "RANKING":
-                    return ConexionBD.consultarRanking();
+                return ConexionBD.consultarRanking();
                 case "DUELOS":
-                    return consultarDuelosActivos();
+                return consultarDuelosActivos();
                 case "SALIR":
-                    return "ADIOS, monitor desconectado.";
+                return "ADIOS, monitor desconectado.";
                 default:
-                    return "ERROR|Comando no valido. Usa RANKING, DUELOS o SALIR";
+                return "ERROR|Comando no valido. Usa RANKING, DUELOS o SALIR";
             }
         }
     }
@@ -1107,7 +1121,8 @@ public class PRProyServer
                     resumenFinal = d.userJ1 + " y " + d.userJ2 + " empataron";
                 }
 
-                boolean guardado = ConexionBD.registrarPartida(d.idPartida, d.idJ1, d.idJ2, idGanador, d.marcadorJ1, d.marcadorJ2);
+                boolean guardado = ConexionBD.registrarPartida(d.idPartida, d.idJ1, d.idJ2,
+                        idGanador, d.marcadorJ1, d.marcadorJ2);
                 if (guardado)
                 {
                     enviarAnuncioMulticast("RESULTADO GLOBAL: " + resumenFinal
