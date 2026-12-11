@@ -23,23 +23,23 @@ import javax.net.ssl.SSLSocket;
 
 public class PRProyServer
 {
-    // Puertos de transporte
-    private static final int PUERTO_TCP = 5001;        // TCP estandar (Monitor/Espectador)
-    private static final int PUERTO_SSL = 5002;        // TCP seguro SSL/TLS (Jugadores)
-    private static final int PUERTO_UDP = 5003;        // UDP Unicast (Emojis en partida)
+    //Puertos de transporte
+    private static final int PUERTO_TCP = 5001;//TCP estandar (Monitor/Espectador)
+    private static final int PUERTO_SSL = 5002;//TCP seguro SSL/TLS (Jugadores)
+    private static final int PUERTO_UDP = 5003;//UDP Unicast (Emojis en partida)
 
-    // Multicast (mismo grupo de clase D usado en practicas)
+    //Multicast
     private static final String IP_GRUPO = "228.5.6.7";
     private static final int PUERTO_MULTICAST = 5004;
     private static final int BUFFER_SIZE = 1024;
 
-    // Bandera compartida para control limpio de hilos
+    //Bandera compartida para control limpio de hilos
     private static volatile boolean servidorActivo = true;
 
-    // Pool de hilos para atender clientes concurrentes
+    //Pool de hilos para atender clientes concurrentes
     private static final ExecutorService poolHilos = Executors.newFixedThreadPool(10);
 
-    // Diccionario de emojis validos para UDP Unicast
+    //Diccionario de emojis validos para UDP Unicast
     private static final Map<String, String> LIBRO_EMOJIS = new HashMap<>();
     static
     {
@@ -50,24 +50,39 @@ public class PRProyServer
         LIBRO_EMOJIS.put("BUEN PARTIDO!", "[GG!] Gran partido Pibe!");
     }
 
-    // Direcciones UDP de clientes conectados para reenviar emojis
+    //Direcciones UDP de clientes conectados para reenviar emojis
     private static final Map<String, InetSocketAddress> clientesUdp = new ConcurrentHashMap<>();
 
-    // Control de sala de espera y duelos activos
+    //Control de sala de espera y duelos activos
     private static final Object LOCK_DUELO = new Object();
     private static int esperandoId = -1;
     private static String esperandoUser = null;
     private static final Map<Integer, DueloActivo> duelosPorUsuario = new ConcurrentHashMap<>();
     private static final Map<Integer, Map<Integer, Integer>> borradoresPorUsuario = new ConcurrentHashMap<>();
-    private static final Path RAIZ_IMAGENES = Path.of("database", "IMAGENES", "EFOOTBALL_BITS_IMG")
-            .toAbsolutePath().normalize();
+    private static final Map<Integer, Map<Integer, OpcionesDraft>> opcionesDraftPorUsuario = new ConcurrentHashMap<>();
+    private static final Path RAIZ_IMAGENES = Path.of("scripts", "IMAGENES", "EFOOTBALL_BITS_IMG").toAbsolutePath().normalize();
 
-    private static Properties cargarPropiedades() {
+    private static class OpcionesDraft
+    {
+        final String respuesta;
+        final Set<Integer> ids;
+
+        OpcionesDraft(String respuesta, Set<Integer> ids)
+        {
+            this.respuesta = respuesta;
+            this.ids = ids;
+        }
+    }
+
+    private static Properties cargarPropiedades()
+    {
         Properties propiedades = new Properties();
         Path archivo = Path.of("config", "pr.properties");
-        try (InputStream entrada = Files.newInputStream(archivo)) {
+        try (InputStream entrada = Files.newInputStream(archivo))
+        {
             propiedades.load(entrada);
-        } catch (IOException e) {
+        } catch (IOException e)
+        {
             System.err.println("Error al cargar config/pr.properties: " + e.getMessage());
             throw new IllegalStateException("No se pudo cargar config/pr.properties", e);
         }
@@ -76,27 +91,15 @@ public class PRProyServer
 
     public static void main(String[] args)
     {
+        //Configuracion de la llave(Keystore)
+        String contrasenaKeystore = cargarPropiedades().getProperty("pr.keystore_password");
 
-
-
-        // Configuracion de la llave (Keystore)
-        String contrasenaKeystore = System.getenv("KEYSTORE_PASSWORD");
-        if (contrasenaKeystore == null || contrasenaKeystore.trim().isEmpty()) {
-            contrasenaKeystore = System.getProperty("KEYSTORE_PASSWORD");
-        }
-        if (contrasenaKeystore == null || contrasenaKeystore.trim().isEmpty()) {
-            contrasenaKeystore = cargarPropiedades().getProperty("pr.keystore_password");
-        }
-        if (contrasenaKeystore == null || contrasenaKeystore.trim().isEmpty()) {
-            System.err.println("Configura pr.keystore_password en config/pr.properties.");
-            return;
-        }
         System.setProperty("javax.net.ssl.keyStore", "config/keystore.jks");
         System.setProperty("javax.net.ssl.keyStorePassword", contrasenaKeystore.trim());
 
         System.out.println("INICIANDO SERVIDOR EFOOTBALL BITS (SSL/TLS + TCP + UDP + MULTICAST)...");
 
-        // Hilo 1: Canal UDP Unicast (Emojis en partida)
+        //Hilo 1: Canal UDP Unicast(Emojis en partida)
         Thread hiloEmojisUDP = new Thread(() ->
         {
             try (DatagramSocket socketEmojis = new DatagramSocket(PUERTO_UDP))
@@ -123,14 +126,14 @@ public class PRProyServer
                         InetAddress ipJugador = paqueteEntrada.getAddress();
                         int puertoJugador = paqueteEntrada.getPort();
 
-                        // Reiniciar longitud del datagrama antes de la siguiente vuelta
+                        //Reiniciar longitud del datagrama antes de la siguiente vuelta
                         paqueteEntrada.setLength(bufferEntrada.length);
 
-                        // Despachar procesamiento al pool de hilos con los datos ya extraidos
+                        //Despachar procesamiento al pool de hilos con los datos ya extraidos
                         poolHilos.execute(() -> procesarDatagramaUDP(socketEmojis, mensajeUdp, ipJugador, puertoJugador));
                     } catch (SocketTimeoutException ste)
                     {
-                        // Ignora el timeout para reevaluar servidorActivo
+                        //Ignora el timeout para reevaluar servidorActivo
                     }
                 }
             } catch (IOException ioe)
@@ -140,7 +143,7 @@ public class PRProyServer
         });
         hiloEmojisUDP.start();
 
-        // Hilo 2: Servidor TCP estandar para el segundo tipo de cliente (Monitor)
+        //Hilo 2: Servidor TCP estandar para el segundo tipo de cliente(Monitor)
         Thread hiloMonitorTCP = new Thread(() ->
         {
             try (ServerSocket serverSocket = new ServerSocket(PUERTO_TCP))
@@ -166,7 +169,7 @@ public class PRProyServer
         });
         hiloMonitorTCP.start();
 
-        // Hilo Principal: Servidor seguro SSL/TLS para los clientes jugadores
+        //Hilo Principal: Servidor seguro SSL/TLS para los clientes jugadores
         try
         {
             SSLServerSocketFactory ssf = (SSLServerSocketFactory) SSLServerSocketFactory.getDefault();
@@ -199,7 +202,7 @@ public class PRProyServer
         }
     }
 
-    // Procesa registro y reenvio de emojis por UDP Unicast
+    //Procesa registro y reenvio de emojis por UDP Unicast
     private static void procesarDatagramaUDP(DatagramSocket socketEmojis, String mensajeUdp,
                                              InetAddress ipJugador, int puertoJugador)
     {
@@ -238,7 +241,7 @@ public class PRProyServer
         }
     }
 
-    // Emisor Multicast para anuncios globales (fichajes epicos y duelos)
+    //Emisor Multicast para anuncios globales(fichajes epicos y duelos)
     private static void enviarAnuncioMulticast(String anuncio)
     {
         try (DatagramSocket socketMulticast = new DatagramSocket())
@@ -261,6 +264,7 @@ public class PRProyServer
         }
     }
 
+    //Manejador de cliente jugador(SSL/TLS)
     static class ManejadorCliente implements Runnable
     {
         private final SSLSocket socket;
@@ -277,17 +281,15 @@ public class PRProyServer
         {
             try (
                     SSLSocket cliente = this.socket;
-                    BufferedReader entrada = new BufferedReader(
-                            new InputStreamReader(cliente.getInputStream(), StandardCharsets.UTF_8));
-                    PrintWriter salida = new PrintWriter(
-                            cliente.getOutputStream(), true, StandardCharsets.UTF_8)
+                    BufferedReader entrada = new BufferedReader(new InputStreamReader(cliente.getInputStream(), StandardCharsets.UTF_8));
+                    PrintWriter salida = new PrintWriter(cliente.getOutputStream(), true, StandardCharsets.UTF_8)
             )
             {
                 cliente.startHandshake();
                 System.out.println("Handshake TLS exitoso. Conexion con: " + cliente.getRemoteSocketAddress());
                 System.out.println("Cipher Suite: " + cliente.getSession().getCipherSuite());
 
-                // Mensaje de bienvenida inicial
+                //Mensaje de bienvenida inicial
                 salida.println("BIENVENIDO A EFOOTBALL BITS");
 
                 String lineaRecibida;
@@ -316,14 +318,7 @@ public class PRProyServer
                 }
                 if (idUsuario != -1)
                 {
-                    synchronized (LOCK_DUELO)
-                    {
-                        if (esperandoId == idUsuario)
-                        {
-                            esperandoId = -1;
-                            esperandoUser = null;
-                        }
-                    }
+                    salirDeDuelo(idUsuario);
                 }
             }
         }
@@ -401,7 +396,14 @@ public class PRProyServer
                             return "ERROR|Ese espacio ya fue elegido y no se puede cambiar";
                         }
                         Set<Integer> idsExcluidos = new HashSet<>(borrador.values());
-                        return ConexionBD.sortearDraft(posicion, idsExcluidos);
+                        String opcionesPrevias = obtenerOpcionesDraftVigentes(idUsuario, orden, idsExcluidos);
+                        if (opcionesPrevias != null)
+                        {
+                            return opcionesPrevias;
+                        }
+                        String resultadoDraft = ConexionBD.sortearDraft(posicion, idsExcluidos);
+                        registrarOpcionesDraft(idUsuario, orden, resultadoDraft);
+                        return resultadoDraft;
                     } catch (NumberFormatException nfe)
                     {
                         return "ERROR|El orden del espacio no es valido";
@@ -473,6 +475,7 @@ public class PRProyServer
         }
     }
 
+    //Manejador de cliente monitor(TCP ESTANDAR)segundo tipo de cliente
     static class ManejadorMonitor implements Runnable
     {
         private final Socket socket;
@@ -487,10 +490,8 @@ public class PRProyServer
         {
             try (
                     Socket monitor = this.socket;
-                    BufferedReader entrada = new BufferedReader(
-                            new InputStreamReader(monitor.getInputStream(), StandardCharsets.UTF_8));
-                    PrintWriter salida = new PrintWriter(
-                            monitor.getOutputStream(), true, StandardCharsets.UTF_8)
+                    BufferedReader entrada = new BufferedReader(new InputStreamReader(monitor.getInputStream(), StandardCharsets.UTF_8));
+                    PrintWriter salida = new PrintWriter(monitor.getOutputStream(), true, StandardCharsets.UTF_8)
             )
             {
                 salida.println("Bienvenido al Monitor EFOOTBALL BITS. Comandos: RANKING, DUELOS, SALIR");
@@ -530,8 +531,7 @@ public class PRProyServer
         }
     }
 
-    // LOGICA DE DUELOS POR TURNOS CON PISTAS
-
+    //Logica de duelos por turnos con pistas
     static class DueloActivo
     {
         final int idPartida;
@@ -598,6 +598,60 @@ public class PRProyServer
         }
     }
 
+    private static String obtenerOpcionesDraftVigentes(int idUsuario, int orden, Set<Integer> idsExcluidos)
+    {
+        synchronized (LOCK_DUELO)
+        {
+            Map<Integer, OpcionesDraft> opcionesUsuario = opcionesDraftPorUsuario.get(idUsuario);
+            OpcionesDraft guardadas = (opcionesUsuario != null) ? opcionesUsuario.get(orden) : null;
+            if (guardadas == null || guardadas.ids.isEmpty())
+            {
+                return null;
+            }
+            for (Integer id : guardadas.ids)
+            {
+                if (idsExcluidos.contains(id))
+                {
+                    opcionesUsuario.remove(orden);
+                    return null;
+                }
+            }
+            return guardadas.respuesta;
+        }
+    }
+
+    private static void registrarOpcionesDraft(int idUsuario, int orden, String respuestaDraft)
+    {
+        if (respuestaDraft == null || !respuestaDraft.startsWith("OK|"))
+        {
+            return;
+        }
+        Set<Integer> idsPermitidos = new HashSet<>();
+        String contenido = respuestaDraft.substring(3);
+        if (!contenido.isEmpty())
+        {
+            for (String registro : contenido.split(";"))
+            {
+                int sep = registro.indexOf('~');
+                if (sep > 0)
+                {
+                    try
+                    {
+                        idsPermitidos.add(Integer.parseInt(registro.substring(0, sep).trim()));
+                    } catch (NumberFormatException ignored)
+                    {
+                    }
+                }
+            }
+        }
+        synchronized (LOCK_DUELO)
+        {
+            opcionesDraftPorUsuario
+                    .computeIfAbsent(idUsuario, id -> new ConcurrentHashMap<>())
+                    .put(orden, new OpcionesDraft(respuestaDraft, idsPermitidos));
+        }
+    }
+
     private static String posicionDelEspacio(int orden)
     {
         if (orden == 1)
@@ -642,8 +696,7 @@ public class PRProyServer
         }
         if (!posicionEsperada.trim().equalsIgnoreCase(carta.posicion.trim()))
         {
-            return "ERROR|Ese futbolista no corresponde al espacio " + orden
-                    + " (" + posicionEsperada + ")";
+            return "ERROR|Ese futbolista no corresponde al espacio " + orden + " (" + posicionEsperada + ")";
         }
 
         synchronized (LOCK_DUELO)
@@ -671,7 +724,14 @@ public class PRProyServer
                     return "ERROR|No puedes repetir un futbolista en tu alineacion";
                 }
             }
+            Map<Integer, OpcionesDraft> opcionesUsuario = opcionesDraftPorUsuario.get(idUsuario);
+            OpcionesDraft permitidas = (opcionesUsuario != null) ? opcionesUsuario.get(orden) : null;
+            if (permitidas == null || !permitidas.ids.contains(idFutbolista))
+            {
+                return "ERROR|Solo puedes elegir una de las 3 cartas sorteadas para este espacio";
+            }
             borrador.put(orden, idFutbolista);
+            opcionesUsuario.remove(orden);
         }
         return "OK|Carta asignada al espacio " + orden;
     }
@@ -739,9 +799,12 @@ public class PRProyServer
                 if (!duelo.finalizado)
                 {
                     ConexionBD.eliminarPartida(duelo.idPartida);
+                    duelosPorUsuario.remove(duelo.idJ1, duelo);
+                    duelosPorUsuario.remove(duelo.idJ2, duelo);
+                } else
+                {
+                    duelosPorUsuario.remove(idUsuario, duelo);
                 }
-                duelosPorUsuario.remove(duelo.idJ1, duelo);
-                duelosPorUsuario.remove(duelo.idJ2, duelo);
             }
         }
         return "OK|Saliste de la sala de duelo";
@@ -762,6 +825,10 @@ public class PRProyServer
             {
                 String rival = (actual.idJ1 == idUsuario) ? actual.userJ2 : actual.userJ1;
                 return "OK|INICIADO|" + rival;
+            }
+            if (actual != null && actual.finalizado)
+            {
+                duelosPorUsuario.remove(idUsuario, actual);
             }
             if (esperandoId == idUsuario)
             {
@@ -1020,6 +1087,11 @@ public class PRProyServer
             if (d.ronda > d.maxRondas)
             {
                 d.finalizado = true;
+                borradoresPorUsuario.remove(d.idJ1);
+                borradoresPorUsuario.remove(d.idJ2);
+                opcionesDraftPorUsuario.remove(d.idJ1);
+                opcionesDraftPorUsuario.remove(d.idJ2);
+
                 Integer idGanador = null;
                 String resumenFinal;
                 if (d.marcadorJ1 > d.marcadorJ2)
@@ -1035,10 +1107,16 @@ public class PRProyServer
                     resumenFinal = d.userJ1 + " y " + d.userJ2 + " empataron";
                 }
 
-                ConexionBD.registrarPartida(d.idPartida, d.idJ1, d.idJ2,
-                        idGanador, d.marcadorJ1, d.marcadorJ2);
-                enviarAnuncioMulticast("RESULTADO GLOBAL: " + resumenFinal
-                        + " (" + d.marcadorJ1 + "-" + d.marcadorJ2 + ")!");
+                boolean guardado = ConexionBD.registrarPartida(d.idPartida, d.idJ1, d.idJ2, idGanador, d.marcadorJ1, d.marcadorJ2);
+                if (guardado)
+                {
+                    enviarAnuncioMulticast("RESULTADO GLOBAL: " + resumenFinal
+                            + " (" + d.marcadorJ1 + "-" + d.marcadorJ2 + ")!");
+                } else
+                {
+                    System.err.println("ERROR: No se pudo guardar en BD el resultado de la partida " + d.idPartida);
+                    d.ultimoResultado += " [AVISO: Error al guardar resultado en BD]";
+                }
             }
 
             return "OK|" + d.ultimoResultado;
