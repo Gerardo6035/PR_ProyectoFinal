@@ -18,7 +18,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.function.Consumer;
 
@@ -28,6 +30,7 @@ public class PRProyCliente implements InterfazEfootball.Acciones
     private final ServidorSeguro servidor = new ServidorSeguro();
     private final RedTiempoReal redTiempoReal = new RedTiempoReal();
     private final List<Futbolista> futbolistas = new ArrayList<>();
+    private final Map<Integer, Futbolista> formacionDraft = new LinkedHashMap<>();
 
     private String usuarioActual = "";
     private int victorias;
@@ -144,6 +147,13 @@ public class PRProyCliente implements InterfazEfootball.Acciones
     }
 
     @Override
+    public void irDraft()
+    {
+        vista.mostrarPagina("draft");
+        cargarBorrador();
+    }
+
+    @Override
     public void cargarCatalogo()
     {
         vista.mostrarPagina("catalogo");
@@ -172,6 +182,58 @@ public class PRProyCliente implements InterfazEfootball.Acciones
     }
 
     @Override
+    public void seleccionarEspacioDraft(int orden, String posicion)
+    {
+        Futbolista seleccionado = formacionDraft.get(orden);
+        if (seleccionado != null)
+        {
+            vista.mostrarMensaje(seleccionado.nombre + " ya fue elegido y no se puede cambiar.", "Carta fija");
+            return;
+        }
+        ejecutar("DRAFT|" + posicion + "|" + orden, respuesta ->
+        {
+            if (!esRespuestaOk(respuesta))
+            {
+                vista.mostrarError(textoError(respuesta));
+                return;
+            }
+            List<Futbolista> opciones = new ArrayList<>();
+            String contenido = respuesta.substring(3);
+            if (!contenido.isEmpty())
+            {
+                for (String registro : contenido.split(";"))
+                {
+                    Futbolista futbolista = parsearFutbolista(registro);
+                    if (futbolista != null && !repetidaEnOtroEspacio(futbolista.id, orden))
+                    {
+                        opciones.add(futbolista);
+                    }
+                }
+            }
+            vista.mostrarOpcionesDraft(orden, posicion, opciones);
+        });
+    }
+
+    @Override
+    public void elegirCartaDraft(int orden, Futbolista jugador)
+    {
+        if (formacionDraft.containsKey(orden))
+        {
+            return;
+        }
+        ejecutar("FORMACION|" + orden + "|" + jugador.id, respuesta ->
+        {
+            if (!esRespuestaOk(respuesta))
+            {
+                vista.mostrarError(textoError(respuesta));
+                return;
+            }
+            formacionDraft.put(orden, jugador);
+            vista.actualizarDraft(formacionDraft);
+        });
+    }
+
+    @Override
     public byte[] solicitarImagen(String ruta) throws IOException
     {
         String respuesta = servidor.solicitar("IMAGEN|" + ruta.trim());
@@ -194,6 +256,7 @@ public class PRProyCliente implements InterfazEfootball.Acciones
         detenerTodo();
         usuarioActual = "";
         futbolistas.clear();
+        formacionDraft.clear();
         vista.limpiarSesion();
         vista.mostrarLogin();
     }
@@ -202,6 +265,43 @@ public class PRProyCliente implements InterfazEfootball.Acciones
     public void cerrarCliente()
     {
         detenerTodo();
+    }
+
+    private void cargarBorrador()
+    {
+        ejecutar("BORRADOR", respuesta ->
+        {
+            if (!esRespuestaOk(respuesta))
+            {
+                vista.mostrarError(textoError(respuesta));
+                return;
+            }
+            formacionDraft.clear();
+            String contenido = respuesta.substring(3);
+            if (!"VACIA".equalsIgnoreCase(contenido) && !contenido.isEmpty())
+            {
+                for (String registro : contenido.split(";"))
+                {
+                    int separador = registro.indexOf('~');
+                    if (separador < 1)
+                    {
+                        continue;
+                    }
+                    try
+                    {
+                        int orden = Integer.parseInt(registro.substring(0, separador));
+                        Futbolista jugador = parsearFutbolista(registro.substring(separador + 1));
+                        if (orden >= 1 && orden <= 11 && jugador != null)
+                        {
+                            formacionDraft.put(orden, jugador);
+                        }
+                    } catch (NumberFormatException ignored)
+                    {
+                    }
+                }
+            }
+            vista.actualizarDraft(formacionDraft);
+        });
     }
 
     private void cargarRankingInicio()
@@ -227,6 +327,18 @@ public class PRProyCliente implements InterfazEfootball.Acciones
             }
             vista.actualizarRanking(registros);
         });
+    }
+
+    private boolean repetidaEnOtroEspacio(int idFutbolista, int ordenActual)
+    {
+        for (Map.Entry<Integer, Futbolista> seleccion : formacionDraft.entrySet())
+        {
+            if (seleccion.getKey() != ordenActual && seleccion.getValue().id == idFutbolista)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Futbolista parsearFutbolista(String registro)
