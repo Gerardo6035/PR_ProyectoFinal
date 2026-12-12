@@ -87,10 +87,8 @@ public class PRProyMonitor
         //HILO PRINCIPAL: Consultas por TCP estandar (ServerSocket puerto 5001)
         try (
                 Socket socket = new Socket(hostServidor, PUERTO_TCP);
-                PrintWriter salida = new PrintWriter(
-                        socket.getOutputStream(), true, StandardCharsets.UTF_8);
-                BufferedReader entrada = new BufferedReader(
-                        new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
+                PrintWriter salida = new PrintWriter(socket.getOutputStream(), true, StandardCharsets.UTF_8);
+                BufferedReader entrada = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8));
                 Scanner teclado = new Scanner(System.in)
         )
         {
