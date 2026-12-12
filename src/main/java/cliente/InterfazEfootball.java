@@ -7,6 +7,7 @@ import javax.swing.BoxLayout;
 import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
+import javax.swing.JDialog;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -18,6 +19,7 @@ import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.border.EmptyBorder;
+import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
@@ -25,10 +27,14 @@ import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.GradientPaint;
+import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.GridLayout;
 import java.awt.Image;
 import java.awt.RenderingHints;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.image.BufferedImage;
@@ -48,7 +54,10 @@ public final class InterfazEfootball
         void iniciarSesion(String usuario, String contrasena);
         void registrarUsuario(String usuario, String contrasena);
         void irInicio();
+        void irDraft();
         void cargarCatalogo();
+        void seleccionarEspacioDraft(int orden, String posicion);
+        void elegirCartaDraft(int orden, PRProyCliente.Futbolista futbolista);
         void cerrarSesion();
         void cerrarCliente();
         byte[] solicitarImagen(String ruta) throws IOException;
@@ -65,6 +74,9 @@ public final class InterfazEfootball
     private static final Color TEXTO = new Color(241, 245, 250);
     private static final Color TEXTO_SUAVE = new Color(169, 183, 203);
 
+    private static final String[] POSICIONES_FORMACION =
+            {"PT", "CT", "CT", "CT", "CT", "MC", "MC", "MC", "EI", "DC", "ED"};
+
     private final Acciones acciones;
     private final JFrame ventana = new JFrame("EFOOTBALL BITS");
     private final CardLayout paginas = new CardLayout();
@@ -79,6 +91,9 @@ public final class InterfazEfootball
     private JButton botonRegistro;
     private JPanel contenidoPrincipal;
     private CardLayout paginasPrincipal;
+    private CampoFutbol campoDraft;
+    private JLabel lblProgresoDraft;
+    private JButton btnIrDueloDraft;
 
     public InterfazEfootball(Acciones acciones)
     {
@@ -133,6 +148,7 @@ public final class InterfazEfootball
         campoContrasena.setText("");
         perfilEncabezado.setText("Jugador | V:0 E:0 D:0");
         barraMulticast.setText("[MULTICAST] Esperando anuncios globales...");
+        actualizarDraft(Map.of());
     }
 
     public void setLoginActivo(boolean activo)
@@ -191,6 +207,52 @@ public final class InterfazEfootball
         SwingUtilities.invokeLater(() -> barraMulticast.setText("[MULTICAST] " + anuncio));
     }
 
+    public void actualizarDraft(Map<Integer, PRProyCliente.Futbolista> formacion)
+    {
+        if (campoDraft == null)
+        {
+            return;
+        }
+        campoDraft.removeAll();
+        campoDraft.add(crearColumnaDraft("PORTERÍA", formacion, 1));
+        campoDraft.add(crearColumnaDraft("DEFENSAS", formacion, 2, 3, 4, 5));
+        campoDraft.add(crearColumnaDraft("MEDIOCAMPO", formacion, 6, 7, 8));
+        campoDraft.add(crearColumnaDraft("ATAQUE", formacion, 9, 10, 11));
+        int completos = formacion.size();
+        lblProgresoDraft.setText(completos + " / 11 espacios completos");
+        btnIrDueloDraft.setEnabled(false);
+        campoDraft.revalidate();
+        campoDraft.repaint();
+    }
+
+    public void mostrarOpcionesDraft(int orden, String posicion,
+                                     List<PRProyCliente.Futbolista> opciones)
+    {
+        JDialog dialogo = new JDialog(ventana, "Elige " + posicion + " para el espacio " + orden, true);
+        JPanel panelOpciones = new JPanel(new GridLayout(0, 3, 12, 12));
+        panelOpciones.setBackground(FONDO);
+        if (opciones.isEmpty())
+        {
+            panelOpciones.add(etiqueta("No hay futbolistas disponibles para esta posición.",
+                    15, TEXTO_SUAVE, false));
+        }
+        for (PRProyCliente.Futbolista jugador : opciones)
+        {
+            panelOpciones.add(crearCarta(jugador, "Asignar al espacio " + orden, AZUL,
+                    () ->
+                    {
+                        dialogo.dispose();
+                        acciones.elegirCartaDraft(orden, jugador);
+                    }));
+        }
+        JScrollPane scroll = new JScrollPane(panelOpciones);
+        prepararScroll(scroll);
+        dialogo.add(scroll);
+        dialogo.setSize(900, 600);
+        dialogo.setLocationRelativeTo(ventana);
+        dialogo.setVisible(true);
+    }
+
     public void mostrarCatalogo(List<PRProyCliente.Futbolista> futbolistas)
     {
         JPanel pagina = buscarPagina("catalogo");
@@ -232,6 +294,11 @@ public final class InterfazEfootball
     public void mostrarError(String mensaje)
     {
         JOptionPane.showMessageDialog(ventana, mensaje, "EFOOTBALL BITS", JOptionPane.ERROR_MESSAGE);
+    }
+
+    public void mostrarMensaje(String mensaje, String titulo)
+    {
+        JOptionPane.showMessageDialog(ventana, mensaje, titulo, JOptionPane.INFORMATION_MESSAGE);
     }
 
     private JPanel crearLogin()
@@ -363,6 +430,7 @@ public final class InterfazEfootball
         contenidoPrincipal = panel(FONDO);
         contenidoPrincipal.setLayout(paginasPrincipal);
         contenidoPrincipal.add(crearInicio(), "inicio");
+        contenidoPrincipal.add(crearDraft(), "draft");
         contenidoPrincipal.add(crearCatalogo(), "catalogo");
         principal.add(contenidoPrincipal, BorderLayout.CENTER);
         return principal;
@@ -381,11 +449,10 @@ public final class InterfazEfootball
         JButton btnCatalogo = boton("Futbolistas", PANEL_CLARO, TEXTO);
         JButton btnDuelo = boton("Duelo", AZUL, Color.WHITE);
         btnInicio.addActionListener(e -> acciones.irInicio());
-        btnDraft.setEnabled(false);
-        btnDraft.setToolTipText("Se habilita en el siguiente avance");
+        btnDraft.addActionListener(e -> acciones.irDraft());
         btnCatalogo.addActionListener(e -> acciones.cargarCatalogo());
         btnDuelo.setEnabled(false);
-        btnDuelo.setToolTipText("Se habilita en el siguiente avance");
+        btnDuelo.setToolTipText("Se habilita en el Avance 5 (Sala de Duelo)");
         navegacion.add(btnInicio);
         navegacion.add(btnDraft);
         navegacion.add(btnCatalogo);
@@ -422,7 +489,7 @@ public final class InterfazEfootball
         hero.add(Box.createVerticalStrut(18));
         JButton irDraft = boton("Ir al Draft", AZUL, Color.WHITE);
         irDraft.setAlignmentX(Component.LEFT_ALIGNMENT);
-        irDraft.setEnabled(false);
+        irDraft.addActionListener(e -> acciones.irDraft());
         hero.add(irDraft);
 
         JPanel centro = new JPanel(new GridLayout(1, 2, 18, 0));
@@ -466,6 +533,146 @@ public final class InterfazEfootball
         }
         acceso.add(btn);
         return acceso;
+    }
+
+    private JPanel crearDraft()
+    {
+        JPanel pagina = panel(FONDO);
+        pagina.setName("draft");
+        pagina.setLayout(new BorderLayout(0, 12));
+        pagina.setBorder(new EmptyBorder(18, 24, 18, 24));
+        JPanel cabecera = panel(FONDO);
+        cabecera.setLayout(new BoxLayout(cabecera, BoxLayout.Y_AXIS));
+        cabecera.add(etiqueta("DRAFT · FORMACIÓN 4-3-3", 25, TEXTO, true));
+        cabecera.add(Box.createVerticalStrut(6));
+        cabecera.add(etiqueta("Pulsa un espacio para elegir un futbolista de esa posición. No puedes repetir cartas.",
+                14, TEXTO_SUAVE, false));
+        pagina.add(cabecera, BorderLayout.NORTH);
+
+        campoDraft = new CampoFutbol();
+        campoDraft.setLayout(new GridLayout(1, 4, 8, 0));
+        campoDraft.setPreferredSize(new Dimension(1120, 680));
+        JScrollPane scrollCampo = new JScrollPane(campoDraft);
+        prepararScroll(scrollCampo);
+        scrollCampo.setBorder(BorderFactory.createLineBorder(new Color(52, 95, 61), 1));
+        pagina.add(scrollCampo, BorderLayout.CENTER);
+
+        JPanel pie = panel(FONDO);
+        pie.setLayout(new BorderLayout(12, 0));
+        lblProgresoDraft = etiqueta("0 / 11 espacios completos", 14, AMARILLO, true);
+        pie.add(lblProgresoDraft, BorderLayout.WEST);
+        btnIrDueloDraft = boton("Ir al duelo", AZUL, Color.WHITE);
+        btnIrDueloDraft.setEnabled(false);
+        btnIrDueloDraft.setToolTipText("Se habilita en el Avance 5 (Sala de Duelo)");
+        pie.add(btnIrDueloDraft, BorderLayout.EAST);
+        pagina.add(pie, BorderLayout.SOUTH);
+        return pagina;
+    }
+
+    private JPanel crearColumnaDraft(String titulo,
+                                     Map<Integer, PRProyCliente.Futbolista> formacion,
+                                     int... ordenes)
+    {
+        JPanel columna = new JPanel();
+        columna.setOpaque(false);
+        columna.setLayout(new BoxLayout(columna, BoxLayout.Y_AXIS));
+        JLabel encabezado = etiqueta(titulo, 12, TEXTO, true);
+        encabezado.setAlignmentX(Component.CENTER_ALIGNMENT);
+        columna.add(encabezado);
+        columna.add(Box.createVerticalStrut(6));
+        columna.add(Box.createVerticalGlue());
+        for (int i = 0; i < ordenes.length; i++)
+        {
+            JPanel espacio = crearEspacioDraft(ordenes[i], formacion);
+            espacio.setAlignmentX(Component.CENTER_ALIGNMENT);
+            columna.add(espacio);
+            if (i < ordenes.length - 1)
+            {
+                columna.add(Box.createVerticalStrut(5));
+            }
+        }
+        columna.add(Box.createVerticalGlue());
+        return columna;
+    }
+
+    private JPanel crearEspacioDraft(int orden, Map<Integer, PRProyCliente.Futbolista> formacion)
+    {
+        String posicion = POSICIONES_FORMACION[orden - 1];
+        PRProyCliente.Futbolista jugador = formacion.get(orden);
+        JPanel espacio = new JPanel(new BorderLayout(0, 3));
+        espacio.setOpaque(jugador != null);
+        if (jugador != null)
+        {
+            espacio.setBackground(PANEL_CLARO);
+        }
+        espacio.setPreferredSize(new Dimension(166, 160));
+        espacio.setMaximumSize(new Dimension(166, 160));
+        espacio.setBorder(BorderFactory.createCompoundBorder(
+                jugador == null
+                        ? BorderFactory.createLineBorder(new Color(235, 244, 238, 150), 1)
+                        : BorderFactory.createLineBorder(colorRareza(jugador.rareza), 2),
+                new EmptyBorder(5, 6, 5, 6)));
+        espacio.setCursor(Cursor.getPredefinedCursor(jugador == null
+                ? Cursor.HAND_CURSOR : Cursor.DEFAULT_CURSOR));
+        espacio.setToolTipText(jugador == null ? "Elegir una carta para esta posición"
+                : "Carta fija: " + jugador.nombre);
+
+        JLabel titulo = etiqueta(posicion + "  ·  " + orden, 13, Color.WHITE, true);
+        titulo.setHorizontalAlignment(SwingConstants.CENTER);
+        espacio.add(titulo, BorderLayout.NORTH);
+
+        JPanel contenido = new JPanel(new BorderLayout(4, 0));
+        contenido.setOpaque(false);
+        int anchoImagen = jugador == null ? 142 : 108;
+        JLabel imagen = new JLabel("", SwingConstants.CENTER);
+        imagen.setPreferredSize(new Dimension(anchoImagen, 108));
+        ImageIcon icono = jugador == null ? null : cargarImagenCarta(jugador.rutaImagen, anchoImagen, 108);
+        imagen.setIcon(icono == null ? crearIconoSilueta(anchoImagen, 108) : icono);
+        contenido.add(imagen, BorderLayout.CENTER);
+        if (jugador != null)
+        {
+            contenido.add(crearEstadisticasVerticales(jugador), BorderLayout.EAST);
+        }
+        espacio.add(contenido, BorderLayout.CENTER);
+        String nombre = jugador == null ? "Seleccionar" : jugador.nombre;
+        JLabel texto = etiqueta(nombre, 12, jugador == null ? TEXTO_SUAVE : TEXTO, jugador != null);
+        texto.setHorizontalAlignment(SwingConstants.CENTER);
+        espacio.add(texto, BorderLayout.SOUTH);
+
+        if (jugador == null)
+        {
+            MouseAdapter accion = new MouseAdapter()
+            {
+                @Override
+                public void mouseClicked(MouseEvent e)
+                {
+                    if (e.getButton() == MouseEvent.BUTTON1)
+                    {
+                        acciones.seleccionarEspacioDraft(orden, posicion);
+                    }
+                }
+            };
+            espacio.addMouseListener(accion);
+            titulo.addMouseListener(accion);
+            contenido.addMouseListener(accion);
+            imagen.addMouseListener(accion);
+            texto.addMouseListener(accion);
+        } else if (icono == null)
+        {
+            cargarImagenCartaAsync(jugador.rutaImagen, imagen, anchoImagen, 108);
+        }
+        return espacio;
+    }
+
+    private JPanel crearEstadisticasVerticales(PRProyCliente.Futbolista jugador)
+    {
+        JPanel estadisticas = new JPanel(new GridLayout(3, 1, 0, 3));
+        estadisticas.setOpaque(false);
+        estadisticas.setPreferredSize(new Dimension(36, 94));
+        estadisticas.add(crearBloqueEstadistica("ATQ", jugador.ataque, COLOR_ATAQUE, 36, 29));
+        estadisticas.add(crearBloqueEstadistica("CTR", jugador.control, COLOR_CONTROL, 36, 29));
+        estadisticas.add(crearBloqueEstadistica("DEF", jugador.defensa, COLOR_DEFENSA, 36, 29));
+        return estadisticas;
     }
 
     private JPanel crearBloqueEstadistica(String nombre, int valor, Color color, int ancho, int alto)
@@ -592,6 +799,12 @@ public final class InterfazEfootball
         g.fillRoundRect(hombroX, cuerpoY, hombroAncho, alto - cuerpoY + 8, 24, 24);
         g.dispose();
         return new ImageIcon(imagen);
+    }
+
+    private JPanel crearCarta(PRProyCliente.Futbolista jugador,
+                              String textoAccion, Color colorAccion, Runnable accion)
+    {
+        return crearCarta(jugador, textoAccion, colorAccion, accion, 115, 115, 320);
     }
 
     private JPanel crearCartaCatalogo(PRProyCliente.Futbolista jugador)
@@ -737,5 +950,38 @@ public final class InterfazEfootball
         scroll.getViewport().setBackground(FONDO);
         scroll.setBackground(FONDO);
         scroll.getVerticalScrollBar().setUnitIncrement(16);
+    }
+
+    private class CampoFutbol extends JPanel
+    {
+        CampoFutbol()
+        {
+            setOpaque(true);
+        }
+
+        @Override
+        protected void paintComponent(Graphics graphics)
+        {
+            super.paintComponent(graphics);
+            Graphics2D g = (Graphics2D) graphics.create();
+            int ancho = getWidth();
+            int alto = getHeight();
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setPaint(new GradientPaint(0, 0, new Color(8, 74, 40), 0, alto, new Color(12, 105, 52)));
+            g.fillRect(0, 0, ancho, alto);
+            g.setColor(new Color(230, 255, 235, 75));
+            g.setStroke(new BasicStroke(2f));
+            g.drawRoundRect(14, 14, Math.max(0, ancho - 29), Math.max(0, alto - 29), 18, 18);
+            g.drawLine(ancho / 2, 15, ancho / 2, alto - 15);
+            int diametro = Math.min(ancho / 4, alto / 3);
+            g.drawOval((ancho - diametro) / 2, (alto - diametro) / 2, diametro, diametro);
+            int areaAncho = ancho / 9;
+            int areaAlto = alto / 2;
+            g.drawRect(14, (alto - areaAlto) / 2, areaAncho, areaAlto);
+            g.drawRect(ancho - areaAncho - 14, (alto - areaAlto) / 2, areaAncho, areaAlto);
+            g.drawRect(14, (alto - alto / 4) / 2, ancho / 24, alto / 4);
+            g.drawRect(ancho - ancho / 24 - 14, (alto - alto / 4) / 2, ancho / 24, alto / 4);
+            g.dispose();
+        }
     }
 }
