@@ -17,6 +17,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.List;
 import java.util.Properties;
 import java.util.function.Consumer;
@@ -26,6 +27,7 @@ public class PRProyCliente implements InterfazEfootball.Acciones
     private final InterfazEfootball vista = new InterfazEfootball(this);
     private final ServidorSeguro servidor = new ServidorSeguro();
     private final RedTiempoReal redTiempoReal = new RedTiempoReal();
+    private final List<Futbolista> futbolistas = new ArrayList<>();
 
     private String usuarioActual = "";
     private int victorias;
@@ -142,10 +144,56 @@ public class PRProyCliente implements InterfazEfootball.Acciones
     }
 
     @Override
+    public void cargarCatalogo()
+    {
+        vista.mostrarPagina("catalogo");
+        ejecutar("JUGADORES", respuesta ->
+        {
+            if (!esRespuestaOk(respuesta))
+            {
+                vista.mostrarError(textoError(respuesta));
+                return;
+            }
+            futbolistas.clear();
+            String contenido = respuesta.substring(3);
+            if (!contenido.isEmpty())
+            {
+                for (String registro : contenido.split(";"))
+                {
+                    Futbolista futbolista = parsearFutbolista(registro);
+                    if (futbolista != null)
+                    {
+                        futbolistas.add(futbolista);
+                    }
+                }
+            }
+            vista.mostrarCatalogo(futbolistas);
+        });
+    }
+
+    @Override
+    public byte[] solicitarImagen(String ruta) throws IOException
+    {
+        String respuesta = servidor.solicitar("IMAGEN|" + ruta.trim());
+        if (respuesta == null || !respuesta.startsWith("OKIMG|"))
+        {
+            return null;
+        }
+        try
+        {
+            return Base64.getDecoder().decode(respuesta.substring(6));
+        } catch (IllegalArgumentException e)
+        {
+            throw new IOException("El servidor envio una imagen con formato invalido.", e);
+        }
+    }
+
+    @Override
     public void cerrarSesion()
     {
         detenerTodo();
         usuarioActual = "";
+        futbolistas.clear();
         vista.limpiarSesion();
         vista.mostrarLogin();
     }
@@ -179,6 +227,24 @@ public class PRProyCliente implements InterfazEfootball.Acciones
             }
             vista.actualizarRanking(registros);
         });
+    }
+
+    private Futbolista parsearFutbolista(String registro)
+    {
+        String[] campos = registro.split("~", -1);
+        if (campos.length < 12)
+        {
+            return null;
+        }
+        try
+        {
+            return new Futbolista(Integer.parseInt(campos[0]), campos[1], campos[2], campos[3], campos[4],
+                    campos[5].trim().toUpperCase(), Integer.parseInt(campos[6]), Integer.parseInt(campos[7]),
+                    Integer.parseInt(campos[8]), Integer.parseInt(campos[9]), campos[10], campos[11]);
+        } catch (NumberFormatException e)
+        {
+            return null;
+        }
     }
 
     private void actualizarEncabezado()
@@ -235,6 +301,40 @@ public class PRProyCliente implements InterfazEfootball.Acciones
         }
         int separador = respuesta.indexOf('|');
         return separador >= 0 ? respuesta.substring(separador + 1) : respuesta;
+    }
+
+    static class Futbolista
+    {
+        final int id;
+        final String nombre;
+        final String nacionalidad;
+        final String equipo;
+        final String liga;
+        final String posicion;
+        final int valoracion;
+        final int ataque;
+        final int control;
+        final int defensa;
+        final String rareza;
+        final String rutaImagen;
+
+        Futbolista(int id, String nombre, String nacionalidad, String equipo, String liga,
+                   String posicion, int valoracion, int ataque, int control, int defensa,
+                   String rareza, String rutaImagen)
+        {
+            this.id = id;
+            this.nombre = nombre;
+            this.nacionalidad = nacionalidad;
+            this.equipo = equipo;
+            this.liga = liga;
+            this.posicion = posicion;
+            this.valoracion = valoracion;
+            this.ataque = ataque;
+            this.control = control;
+            this.defensa = defensa;
+            this.rareza = rareza;
+            this.rutaImagen = rutaImagen;
+        }
     }
 
     private static class ServidorSeguro
