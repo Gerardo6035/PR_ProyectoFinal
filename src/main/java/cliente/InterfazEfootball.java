@@ -1,8 +1,10 @@
 package cliente;
 
+import javax.imageio.ImageIO;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.ImageIcon;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JFrame;
@@ -10,7 +12,9 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPasswordField;
+import javax.swing.JScrollPane;
 import javax.swing.JTextField;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.border.EmptyBorder;
@@ -21,10 +25,18 @@ import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.Graphics2D;
 import java.awt.GridLayout;
+import java.awt.Image;
+import java.awt.RenderingHints;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.function.Consumer;
 
@@ -36,8 +48,10 @@ public final class InterfazEfootball
         void iniciarSesion(String usuario, String contrasena);
         void registrarUsuario(String usuario, String contrasena);
         void irInicio();
+        void cargarCatalogo();
         void cerrarSesion();
         void cerrarCliente();
+        byte[] solicitarImagen(String ruta) throws IOException;
     }
 
     private static final Color FONDO = new Color(8, 12, 25);
@@ -45,6 +59,9 @@ public final class InterfazEfootball
     private static final Color PANEL_CLARO = new Color(28, 39, 61);
     private static final Color AZUL = new Color(0, 157, 255);
     private static final Color AMARILLO = new Color(245, 194, 45);
+    private static final Color COLOR_ATAQUE = new Color(215, 54, 61);
+    private static final Color COLOR_CONTROL = new Color(0, 126, 220);
+    private static final Color COLOR_DEFENSA = new Color(0, 155, 78);
     private static final Color TEXTO = new Color(241, 245, 250);
     private static final Color TEXTO_SUAVE = new Color(169, 183, 203);
 
@@ -52,6 +69,7 @@ public final class InterfazEfootball
     private final JFrame ventana = new JFrame("EFOOTBALL BITS");
     private final CardLayout paginas = new CardLayout();
     private final JPanel raiz = new JPanel(paginas);
+    private final Map<String, ImageIcon> cacheImagenes = new HashMap<>();
     private final JLabel perfilEncabezado = new JLabel("Jugador | V:0 E:0 D:0");
     private final JLabel barraMulticast = new JLabel("[MULTICAST] Esperando anuncios globales...");
 
@@ -171,6 +189,19 @@ public final class InterfazEfootball
     public void actualizarAnuncio(String anuncio)
     {
         SwingUtilities.invokeLater(() -> barraMulticast.setText("[MULTICAST] " + anuncio));
+    }
+
+    public void mostrarCatalogo(List<PRProyCliente.Futbolista> futbolistas)
+    {
+        JPanel pagina = buscarPagina("catalogo");
+        JPanel rejilla = (JPanel) pagina.getClientProperty("rejilla");
+        rejilla.removeAll();
+        for (PRProyCliente.Futbolista futbolista : futbolistas)
+        {
+            rejilla.add(crearCartaCatalogo(futbolista));
+        }
+        rejilla.revalidate();
+        rejilla.repaint();
     }
 
     public void actualizarRanking(List<String[]> registros)
@@ -332,6 +363,7 @@ public final class InterfazEfootball
         contenidoPrincipal = panel(FONDO);
         contenidoPrincipal.setLayout(paginasPrincipal);
         contenidoPrincipal.add(crearInicio(), "inicio");
+        contenidoPrincipal.add(crearCatalogo(), "catalogo");
         principal.add(contenidoPrincipal, BorderLayout.CENTER);
         return principal;
     }
@@ -351,8 +383,7 @@ public final class InterfazEfootball
         btnInicio.addActionListener(e -> acciones.irInicio());
         btnDraft.setEnabled(false);
         btnDraft.setToolTipText("Se habilita en el siguiente avance");
-        btnCatalogo.setEnabled(false);
-        btnCatalogo.setToolTipText("Se habilita en el siguiente avance");
+        btnCatalogo.addActionListener(e -> acciones.cargarCatalogo());
         btnDuelo.setEnabled(false);
         btnDuelo.setToolTipText("Se habilita en el siguiente avance");
         navegacion.add(btnInicio);
@@ -437,6 +468,199 @@ public final class InterfazEfootball
         return acceso;
     }
 
+    private JPanel crearBloqueEstadistica(String nombre, int valor, Color color, int ancho, int alto)
+    {
+        JPanel bloque = new JPanel(new BorderLayout(0, 0));
+        bloque.setOpaque(true);
+        bloque.setBackground(color);
+        bloque.setPreferredSize(new Dimension(ancho, alto));
+        bloque.setBorder(BorderFactory.createLineBorder(new Color(255, 255, 255, 95), 1));
+        JLabel titulo = etiqueta(nombre, ancho <= 40 ? 8 : 9, Color.WHITE, true);
+        titulo.setHorizontalAlignment(SwingConstants.CENTER);
+        JLabel valorEstadistica = etiqueta(String.valueOf(valor), ancho <= 40 ? 13 : 15,
+                Color.WHITE, true);
+        valorEstadistica.setHorizontalAlignment(SwingConstants.CENTER);
+        bloque.add(titulo, BorderLayout.NORTH);
+        bloque.add(valorEstadistica, BorderLayout.CENTER);
+        bloque.setToolTipText(nombre + ": " + valor);
+        return bloque;
+    }
+
+    private JPanel crearCatalogo()
+    {
+        JPanel pagina = panel(FONDO);
+        pagina.setName("catalogo");
+        pagina.setLayout(new BorderLayout(0, 16));
+        pagina.setBorder(new EmptyBorder(24, 30, 24, 30));
+        pagina.add(etiqueta("CATÁLOGO DE FUTBOLISTAS", 25, TEXTO, true), BorderLayout.NORTH);
+        JPanel rejilla = new JPanel(new GridLayout(0, 4, 14, 14));
+        rejilla.setOpaque(false);
+        JScrollPane scroll = new JScrollPane(rejilla);
+        prepararScroll(scroll);
+        pagina.add(scroll, BorderLayout.CENTER);
+        pagina.putClientProperty("rejilla", rejilla);
+        return pagina;
+    }
+
+    private ImageIcon cargarImagenCarta(String rutaImagen, int ancho, int alto)
+    {
+        if (rutaImagen == null || rutaImagen.trim().isEmpty())
+        {
+            return null;
+        }
+        return cacheImagenes.get(rutaImagen.trim() + "_" + ancho + "x" + alto);
+    }
+
+    private void cargarImagenCartaAsync(String rutaImagen, JLabel etiquetaImagen, int ancho, int alto)
+    {
+        if (rutaImagen == null || rutaImagen.trim().isEmpty())
+        {
+            return;
+        }
+        String ruta = rutaImagen.trim();
+        String clave = ruta + "_" + ancho + "x" + alto;
+        if (cacheImagenes.containsKey(clave))
+        {
+            ImageIcon icono = cacheImagenes.get(clave);
+            if (icono != null)
+            {
+                etiquetaImagen.setIcon(icono);
+                etiquetaImagen.setText("");
+            }
+            return;
+        }
+
+        new SwingWorker<ImageIcon, Void>()
+        {
+            @Override
+            protected ImageIcon doInBackground() throws Exception
+            {
+                byte[] bytes = acciones.solicitarImagen(ruta);
+                if (bytes == null)
+                {
+                    return null;
+                }
+                BufferedImage imagen = ImageIO.read(new ByteArrayInputStream(bytes));
+                if (imagen == null)
+                {
+                    return null;
+                }
+                double escala = Math.min((double) ancho / imagen.getWidth(),
+                        (double) alto / imagen.getHeight());
+                int anchoFinal = Math.max(1, (int) Math.round(imagen.getWidth() * escala));
+                int altoFinal = Math.max(1, (int) Math.round(imagen.getHeight() * escala));
+                Image escalada = imagen.getScaledInstance(anchoFinal, altoFinal, Image.SCALE_SMOOTH);
+                return new ImageIcon(escalada);
+            }
+
+            @Override
+            protected void done()
+            {
+                try
+                {
+                    ImageIcon icono = get();
+                    if (icono != null)
+                    {
+                        cacheImagenes.put(clave, icono);
+                        etiquetaImagen.setIcon(icono);
+                        etiquetaImagen.setText("");
+                    }
+                } catch (Exception e)
+                {
+                    System.err.println("No se pudo cargar la imagen " + ruta + ": " + e.getMessage());
+                }
+            }
+        }.execute();
+    }
+
+    private ImageIcon crearIconoSilueta(int ancho, int alto)
+    {
+        BufferedImage imagen = new BufferedImage(ancho, alto, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = imagen.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        int marcoAncho = Math.min(ancho, Math.max(1, (int) (alto * 0.78)));
+        int marcoX = (ancho - marcoAncho) / 2;
+        g.setColor(new Color(205, 207, 210));
+        g.fillRoundRect(marcoX, 0, marcoAncho - 1, alto - 1, 18, 18);
+        g.setColor(new Color(133, 135, 138));
+        int cabeza = Math.max(28, Math.min(ancho, alto) / 3);
+        int xCabeza = marcoX + (marcoAncho - cabeza) / 2;
+        g.fillOval(xCabeza, alto / 8, cabeza, cabeza);
+        int hombroAncho = (int) (marcoAncho * 0.72);
+        int hombroX = marcoX + (marcoAncho - hombroAncho) / 2;
+        int cuerpoY = alto / 2;
+        g.fillRoundRect(hombroX, cuerpoY, hombroAncho, alto - cuerpoY + 8, 24, 24);
+        g.dispose();
+        return new ImageIcon(imagen);
+    }
+
+    private JPanel crearCartaCatalogo(PRProyCliente.Futbolista jugador)
+    {
+        return crearCarta(jugador, null, null, null, 155, 175, 390);
+    }
+
+    private JPanel crearCarta(PRProyCliente.Futbolista jugador, String textoAccion, Color colorAccion,
+                              Runnable accion, int anchoFoto, int altoFoto, int altoCarta)
+    {
+        Color borde = colorRareza(jugador.rareza);
+        JPanel carta = panel(PANEL_CLARO);
+        carta.setLayout(new BoxLayout(carta, BoxLayout.Y_AXIS));
+        carta.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(borde, 2), new EmptyBorder(10, 12, 10, 12)));
+        carta.setPreferredSize(new Dimension(230, altoCarta));
+        JPanel encabezadoCarta = panel(PANEL_CLARO);
+        encabezadoCarta.setLayout(new BorderLayout());
+        encabezadoCarta.add(etiqueta(jugador.valoracion + "  " + jugador.posicion, 16, AMARILLO, true),
+                BorderLayout.WEST);
+        encabezadoCarta.add(etiqueta(jugador.rareza, 11, borde, true), BorderLayout.EAST);
+        encabezadoCarta.setMaximumSize(new Dimension(Integer.MAX_VALUE, 24));
+        carta.add(encabezadoCarta);
+        carta.add(Box.createVerticalStrut(6));
+
+        ImageIcon icono = cargarImagenCarta(jugador.rutaImagen, anchoFoto, altoFoto);
+        JLabel lblFoto = new JLabel("", SwingConstants.CENTER);
+        lblFoto.setAlignmentX(Component.CENTER_ALIGNMENT);
+        lblFoto.setPreferredSize(new Dimension(anchoFoto, altoFoto));
+        lblFoto.setMaximumSize(new Dimension(anchoFoto, altoFoto));
+        lblFoto.setIcon(icono == null ? crearIconoSilueta(anchoFoto, altoFoto) : icono);
+        if (icono == null)
+        {
+            cargarImagenCartaAsync(jugador.rutaImagen, lblFoto, anchoFoto, altoFoto);
+        }
+        carta.add(lblFoto);
+        carta.add(Box.createVerticalStrut(8));
+        JLabel lblNombre = etiqueta(jugador.nombre, 15, TEXTO, true);
+        lblNombre.setAlignmentX(Component.CENTER_ALIGNMENT);
+        carta.add(lblNombre);
+        JLabel lblClub = etiqueta(jugador.equipo + " | " + jugador.nacionalidad, 11, TEXTO_SUAVE, false);
+        lblClub.setAlignmentX(Component.CENTER_ALIGNMENT);
+        carta.add(lblClub);
+        carta.add(Box.createVerticalStrut(8));
+        JPanel estadisticas = new JPanel(new GridLayout(1, 3, 5, 0));
+        estadisticas.setOpaque(false);
+        estadisticas.add(crearBloqueEstadistica("ATQ", jugador.ataque, COLOR_ATAQUE, 60, 36));
+        estadisticas.add(crearBloqueEstadistica("CTR", jugador.control, COLOR_CONTROL, 60, 36));
+        estadisticas.add(crearBloqueEstadistica("DEF", jugador.defensa, COLOR_DEFENSA, 60, 36));
+        estadisticas.setMaximumSize(new Dimension(Integer.MAX_VALUE, 36));
+        carta.add(estadisticas);
+        carta.add(Box.createVerticalGlue());
+        if (textoAccion != null)
+        {
+            carta.add(Box.createVerticalStrut(8));
+            JButton btn = boton(textoAccion, colorAccion != null ? colorAccion : AZUL, Color.WHITE);
+            btn.setAlignmentX(Component.CENTER_ALIGNMENT);
+            if (accion != null)
+            {
+                btn.addActionListener(e -> accion.run());
+            } else
+            {
+                btn.setEnabled(false);
+            }
+            carta.add(btn);
+        }
+        return carta;
+    }
+
     private JPanel buscarPagina(String nombre)
     {
         for (Component componente : contenidoPrincipal.getComponents())
@@ -447,6 +671,19 @@ public final class InterfazEfootball
             }
         }
         throw new IllegalStateException("No se encontro la pagina " + nombre);
+    }
+
+    private Color colorRareza(String rareza)
+    {
+        if ("EPICO".equalsIgnoreCase(rareza))
+        {
+            return new Color(248, 201, 81);
+        }
+        if ("DESTACADO".equalsIgnoreCase(rareza))
+        {
+            return new Color(91, 208, 219);
+        }
+        return new Color(95, 112, 140);
     }
 
     private JTextField campoTexto()
@@ -492,5 +729,13 @@ public final class InterfazEfootball
         JPanel panel = new JPanel();
         panel.setBackground(color);
         return panel;
+    }
+
+    private void prepararScroll(JScrollPane scroll)
+    {
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.getViewport().setBackground(FONDO);
+        scroll.setBackground(FONDO);
+        scroll.getVerticalScrollBar().setUnitIncrement(16);
     }
 }
