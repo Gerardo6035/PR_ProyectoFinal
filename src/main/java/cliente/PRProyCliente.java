@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.PrintWriter;
 import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.MulticastSocket;
 import java.net.SocketException;
@@ -18,10 +19,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.function.Consumer;
 
 public class PRProyCliente implements InterfazEfootball.Acciones
@@ -30,13 +33,18 @@ public class PRProyCliente implements InterfazEfootball.Acciones
     private final ServidorSeguro servidor = new ServidorSeguro();
     private final RedTiempoReal redTiempoReal = new RedTiempoReal();
     private final List<Futbolista> futbolistas = new ArrayList<>();
+    private final Map<Integer, Futbolista> formacionDuelo = new LinkedHashMap<>();
     private final Map<Integer, Futbolista> formacionDraft = new LinkedHashMap<>();
+    private final Set<Integer> usadasEnDuelo = new HashSet<>();
 
     private String usuarioActual = "";
     private int victorias;
     private int derrotas;
     private int empates;
     private volatile boolean ocupado;
+    private boolean monitoreandoDuelo;
+    private String faseActualDuelo = "SIN_DUELO";
+    private String atributoRespuestaDuelo = "";
 
     private static Properties cargarPropiedades()
     {
@@ -105,7 +113,9 @@ public class PRProyCliente implements InterfazEfootball.Acciones
             derrotas = Integer.parseInt(datos[4]);
             empates = Integer.parseInt(datos[5]);
             actualizarEncabezado();
-            redTiempoReal.iniciar(vista::actualizarAnuncio);
+            redTiempoReal.iniciar(usuarioActual,
+                    vista::actualizarAnuncio,
+                    vista::actualizarEmote);
             vista.mostrarPrincipal();
             cargarRankingInicio();
         });
@@ -142,6 +152,7 @@ public class PRProyCliente implements InterfazEfootball.Acciones
     @Override
     public void irInicio()
     {
+        detenerPollingDuelo();
         vista.mostrarPagina("inicio");
         cargarRankingInicio();
     }
@@ -149,6 +160,7 @@ public class PRProyCliente implements InterfazEfootball.Acciones
     @Override
     public void irDraft()
     {
+        detenerPollingDuelo();
         vista.mostrarPagina("draft");
         cargarBorrador();
     }
@@ -156,6 +168,7 @@ public class PRProyCliente implements InterfazEfootball.Acciones
     @Override
     public void cargarCatalogo()
     {
+        detenerPollingDuelo();
         vista.mostrarPagina("catalogo");
         ejecutar("JUGADORES", respuesta ->
         {
@@ -179,6 +192,65 @@ public class PRProyCliente implements InterfazEfootball.Acciones
             }
             vista.mostrarCatalogo(futbolistas);
         });
+    }
+
+    @Override
+    public void abrirDuelo()
+    {
+        if (formacionDraft.size() != 11)
+        {
+            vista.mostrarError("Completa los 11 espacios del Draft antes de continuar");
+            vista.mostrarPagina("draft");
+            return;
+        }
+        vista.mostrarPagina("duelo");
+        cargarFormacionDuelo();
+        monitoreandoDuelo = true;
+        vista.iniciarPolling();
+        actualizarEstadoDuelo();
+    }
+
+    @Override
+    public void buscarDuelo()
+    {
+        ejecutar("BUSCAR_DUELO", respuesta ->
+        {
+            if (!esRespuestaOk(respuesta))
+            {
+                vista.mostrarError(textoError(respuesta));
+                return;
+            }
+            monitoreandoDuelo = true;
+            vista.iniciarPolling();
+            actualizarEstadoDuelo();
+        });
+    }
+
+    @Override
+    public void salirDeSalaDuelo()
+    {
+        detenerPollingDuelo();
+        ejecutar("CANCELAR_DUELO", r1 -> ejecutar("SALIR_DUELO", r2 ->
+        {
+            faseActualDuelo = "SIN_DUELO";
+            atributoRespuestaDuelo = "";
+            usadasEnDuelo.clear();
+            vista.setBotonBuscarHabilitado(true);
+            vista.actualizarMarcadorDuelo("DUELO EN LINEA | Sin partida activa");
+            vista.actualizarFaseDuelo("Presiona 'Buscar Duelo' para emparejarte con otro jugador");
+            vista.actualizarPistaDuelo("Pista del rival: -");
+            vista.actualizarUltimoResultado("Ultimo intercambio: -");
+            if (formacionDraft.size() != 11)
+            {
+                formacionDuelo.clear();
+                renderizarCartasDuelo();
+                actualizarPerfil();
+                irDraft();
+                return;
+            }
+            renderizarCartasDuelo();
+            actualizarPerfil();
+        }));
     }
 
     @Override
@@ -234,6 +306,51 @@ public class PRProyCliente implements InterfazEfootball.Acciones
     }
 
     @Override
+    public void atacar(int idFutbolista, String atributo)
+    {
+        ejecutar("ATACAR|" + idFutbolista + "|" + atributo, respuesta ->
+        {
+            if (!esRespuestaOk(respuesta))
+            {
+                vista.mostrarError(textoError(respuesta));
+            } else
+            {
+                actualizarEstadoDuelo();
+            }
+        });
+    }
+
+    @Override
+    public void defender(int idFutbolista)
+    {
+        ejecutar("DEFENDER|" + idFutbolista, respuesta ->
+        {
+            if (!esRespuestaOk(respuesta))
+            {
+                vista.mostrarError(textoError(respuesta));
+            } else
+            {
+                actualizarEstadoDuelo();
+            }
+        });
+    }
+
+    @Override
+    public void enviarEmoji(String codigo)
+    {
+        redTiempoReal.enviarEmoji(usuarioActual, codigo);
+    }
+
+    @Override
+    public void consultarDueloPeriodicamente()
+    {
+        if (monitoreandoDuelo && !ocupado)
+        {
+            actualizarEstadoDuelo();
+        }
+    }
+
+    @Override
     public byte[] solicitarImagen(String ruta) throws IOException
     {
         String respuesta = servidor.solicitar("IMAGEN|" + ruta.trim());
@@ -256,7 +373,11 @@ public class PRProyCliente implements InterfazEfootball.Acciones
         detenerTodo();
         usuarioActual = "";
         futbolistas.clear();
+        formacionDuelo.clear();
         formacionDraft.clear();
+        usadasEnDuelo.clear();
+        faseActualDuelo = "SIN_DUELO";
+        atributoRespuestaDuelo = "";
         vista.limpiarSesion();
         vista.mostrarLogin();
     }
@@ -304,6 +425,43 @@ public class PRProyCliente implements InterfazEfootball.Acciones
         });
     }
 
+    private void cargarFormacionDuelo()
+    {
+        ejecutar("EQUIPO_DUELO", respuesta ->
+        {
+            if (!esRespuestaOk(respuesta))
+            {
+                vista.mostrarError(textoError(respuesta));
+                return;
+            }
+            formacionDuelo.clear();
+            String contenido = respuesta.substring(3);
+            if (!"VACIA".equalsIgnoreCase(contenido) && !contenido.isEmpty())
+            {
+                for (String registro : contenido.split(";"))
+                {
+                    int separador = registro.indexOf('~');
+                    if (separador < 1)
+                    {
+                        continue;
+                    }
+                    try
+                    {
+                        int orden = Integer.parseInt(registro.substring(0, separador).trim());
+                        Futbolista futbolista = parsearFutbolista(registro.substring(separador + 1));
+                        if (orden >= 1 && orden <= 11 && futbolista != null)
+                        {
+                            formacionDuelo.put(orden, futbolista);
+                        }
+                    } catch (NumberFormatException ignored)
+                    {
+                    }
+                }
+            }
+            renderizarCartasDuelo();
+        });
+    }
+
     private void cargarRankingInicio()
     {
         ejecutar("RANKING", respuesta ->
@@ -327,6 +485,178 @@ public class PRProyCliente implements InterfazEfootball.Acciones
             }
             vista.actualizarRanking(registros);
         });
+    }
+
+    private void actualizarEstadoDuelo()
+    {
+        ejecutarSilencioso("ESTADO_DUELO", respuesta ->
+        {
+            if (!esRespuestaOk(respuesta))
+            {
+                return;
+            }
+            String[] partes = respuesta.split("\\|", -1);
+            if (partes.length < 2)
+            {
+                return;
+            }
+            String estado = partes[1];
+            if ("ESPERANDO".equals(estado))
+            {
+                boolean cambioFase = !"ESPERANDO".equals(faseActualDuelo);
+                faseActualDuelo = "ESPERANDO";
+                atributoRespuestaDuelo = "";
+                vista.actualizarMarcadorDuelo("BUSCANDO RIVAL...");
+                vista.actualizarFaseDuelo("Esperando a que otro cliente presione 'Buscar Duelo'.");
+                vista.actualizarPistaDuelo("Pista del rival: -");
+                vista.setBotonBuscarHabilitado(false);
+                if (cambioFase)
+                {
+                    renderizarCartasDuelo();
+                }
+            } else if ("SIN_DUELO".equals(estado))
+            {
+                boolean veniaDePartida = !"SIN_DUELO".equals(faseActualDuelo)
+                        && !"ESPERANDO".equals(faseActualDuelo);
+                boolean cambioFase = !"SIN_DUELO".equals(faseActualDuelo);
+                faseActualDuelo = "SIN_DUELO";
+                atributoRespuestaDuelo = "";
+                usadasEnDuelo.clear();
+                vista.setBotonBuscarHabilitado(true);
+                if (veniaDePartida)
+                {
+                    vista.actualizarMarcadorDuelo("DUELO EN LINEA | Sin partida activa");
+                    vista.actualizarFaseDuelo("El duelo se cerro porque el rival salio. Presiona 'Buscar Duelo' para jugar otra vez.");
+                    vista.actualizarPistaDuelo("Pista del rival: -");
+                    vista.actualizarUltimoResultado("Ultimo intercambio: -");
+                } else if (cambioFase)
+                {
+                    vista.actualizarMarcadorDuelo("DUELO EN LINEA | Sin partida activa");
+                    vista.actualizarFaseDuelo("Presiona 'Buscar Duelo' para emparejarte con otro jugador");
+                    vista.actualizarPistaDuelo("Pista del rival: -");
+                    vista.actualizarUltimoResultado("Ultimo intercambio: -");
+                }
+                if (cambioFase)
+                {
+                    renderizarCartasDuelo();
+                }
+            } else if ("EN_CURSO".equals(estado) && partes.length >= 11)
+            {
+                vista.setBotonBuscarHabilitado(false);
+                String ronda = partes[2];
+                String maxRondas = partes[3];
+                String miMarcador = partes[4];
+                String rivalMarcador = partes[5];
+                String rivalNombre = partes[6];
+                String nuevaFase = partes[7];
+                String pista = partes[8];
+                if ("TU_DEFIENDES".equalsIgnoreCase(nuevaFase.trim()))
+                {
+                    String[] datosPista = pista.split("~");
+                    atributoRespuestaDuelo = datosPista.length > 0
+                            ? obtenerEstadisticaDeRespuesta(datosPista[0]) : "";
+                } else
+                {
+                    atributoRespuestaDuelo = "";
+                }
+                String ultimoResultado = partes[9];
+                String usadas = partes[10];
+                usadasEnDuelo.clear();
+                if (!"NINGUNA".equals(usadas) && !usadas.isEmpty())
+                {
+                    for (String id : usadas.split(","))
+                    {
+                        try
+                        {
+                            usadasEnDuelo.add(Integer.parseInt(id.trim()));
+                        } catch (NumberFormatException ignored)
+                        {
+                        }
+                    }
+                }
+
+                vista.actualizarMarcadorDuelo("Ronda " + ronda + "/" + maxRondas + "  |  " + usuarioActual
+                        + " " + miMarcador + " - " + rivalMarcador + " " + rivalNombre);
+                vista.actualizarUltimoResultado(ultimoResultado);
+                if ("TU_ATACAS".equals(nuevaFase))
+                {
+                    vista.actualizarFaseDuelo("TU TURNO LANZA TU CARTA");
+                    vista.actualizarPistaDuelo("Tu rival solo recibira pistas de tu carta hasta que responda.");
+                } else if ("TU_DEFIENDES".equals(nuevaFase))
+                {
+                    vista.actualizarFaseDuelo("TU TURNO DE DEFENDER: analiza la pista del rival y responde con una carta.");
+                    String[] datosPista = pista.split("~");
+                    if (datosPista.length >= 4)
+                    {
+                        vista.actualizarPistaDuelo("PISTA DEL RIVAL -> Atributo: " + datosPista[0]
+                                + " | Posicion: " + datosPista[1] + " | Nacionalidad: " + datosPista[2]
+                                + " | Liga: " + datosPista[3]);
+                    }
+                } else if ("ESPERA_ATAQUE".equals(nuevaFase))
+                {
+                    vista.actualizarFaseDuelo("Esperando a que " + rivalNombre + " elija su ataque...");
+                    vista.actualizarPistaDuelo("Pista del rival: pendiente...");
+                } else if ("ESPERA_DEFENSA".equals(nuevaFase))
+                {
+                    vista.actualizarFaseDuelo("Ataque enviado. Esperando defensa de " + rivalNombre + "...");
+                } else if ("FINALIZADO".equals(nuevaFase))
+                {
+                    vista.actualizarFaseDuelo("DUELO FINALIZADO! Marcador final: " + miMarcador + " - "
+                            + rivalMarcador + ". Presiona 'Salir de sala' para armar un nuevo Draft.");
+                    formacionDraft.clear();
+                    vista.actualizarDraft(formacionDraft);
+                    detenerPollingDuelo();
+                    actualizarPerfil();
+                }
+                if (!nuevaFase.equals(faseActualDuelo) || "FINALIZADO".equals(nuevaFase))
+                {
+                    faseActualDuelo = nuevaFase;
+                    renderizarCartasDuelo();
+                }
+            }
+        });
+    }
+
+    private void actualizarPerfil()
+    {
+        ejecutarSilencioso("PERFIL", respuesta ->
+        {
+            if (esRespuestaOk(respuesta))
+            {
+                String[] datos = respuesta.split("\\|");
+                if (datos.length >= 5)
+                {
+                    victorias = Integer.parseInt(datos[2]);
+                    derrotas = Integer.parseInt(datos[3]);
+                    empates = Integer.parseInt(datos[4]);
+                    actualizarEncabezado();
+                }
+            }
+        });
+    }
+
+    private void renderizarCartasDuelo()
+    {
+        vista.renderizarCartasDuelo(formacionDuelo, faseActualDuelo,
+                usadasEnDuelo, atributoRespuestaDuelo);
+    }
+
+    private String obtenerEstadisticaDeRespuesta(String atributoAtaque)
+    {
+        String atributo = atributoAtaque == null ? "" : atributoAtaque.trim();
+        if ("ATAQUE".equalsIgnoreCase(atributo))
+        {
+            return "DEFENSA";
+        }
+        if ("CONTROL".equalsIgnoreCase(atributo))
+        {
+            return "CONTROL";
+        }
+        if ("DEFENSA".equalsIgnoreCase(atributo))
+        {
+            return "ATAQUE";
+        }
+        return "";
     }
 
     private boolean repetidaEnOtroEspacio(int idFutbolista, int ordenActual)
@@ -364,6 +694,12 @@ public class PRProyCliente implements InterfazEfootball.Acciones
         vista.actualizarPerfil(usuarioActual, victorias, empates, derrotas);
     }
 
+    private void detenerPollingDuelo()
+    {
+        monitoreandoDuelo = false;
+        vista.detenerPolling();
+    }
+
     private void ejecutar(String mensaje, Consumer<String> alCompletar)
     {
         if (ocupado)
@@ -394,8 +730,23 @@ public class PRProyCliente implements InterfazEfootball.Acciones
         });
     }
 
+    private void ejecutarSilencioso(String mensaje, Consumer<String> alCompletar)
+    {
+        vista.ejecutarEnSegundoPlano(() ->
+        {
+            try
+            {
+                return servidor.solicitar(mensaje);
+            } catch (IOException e)
+            {
+                return "ERROR|" + e.getMessage();
+            }
+        }, alCompletar, e -> { });
+    }
+
     private void detenerTodo()
     {
+        detenerPollingDuelo();
         redTiempoReal.detener();
         servidor.cerrar();
     }
@@ -543,16 +894,18 @@ public class PRProyCliente implements InterfazEfootball.Acciones
         }
     }
 
-    //Red en tiempo real (MULTICAST)
+    //Red en tiempo real (MULTICAST + UDP UNICAST)
     private static class RedTiempoReal
     {
+        private static final int PUERTO_UDP = 5003;
         private static final String IP_GRUPO = "228.5.6.7";
         private static final int PUERTO_MULTICAST = 5004;
 
         private volatile boolean jugando = false;
+        private DatagramSocket socketEmojis;
 
         @SuppressWarnings("deprecation")
-        private void iniciar(Consumer<String> alRecibirAnuncio)
+        private void iniciar(String usuario, Consumer<String> alRecibirAnuncio, Consumer<String> alRecibirEmote)
         {
             detener();
             jugando = true;
@@ -598,11 +951,88 @@ public class PRProyCliente implements InterfazEfootball.Acciones
                 }
             });
             hiloRadio.start();
+
+            //HILO 2: Escuchar y enviar emojis en partida (UDP Unicast)
+            Thread hiloEmojis = new Thread(() ->
+            {
+                try
+                {
+                    socketEmojis = new DatagramSocket();
+                    socketEmojis.setSoTimeout(1000);
+                    enviarPaqueteUdp("REG_UDP|" + usuario);
+
+                    byte[] bufferRecepcion = new byte[1024];
+                    DatagramPacket paqueteRecepcion = new DatagramPacket(bufferRecepcion, bufferRecepcion.length);
+
+                    while (jugando)
+                    {
+                        try
+                        {
+                            socketEmojis.receive(paqueteRecepcion);
+                            String respuesta = new String(
+                                    paqueteRecepcion.getData(),
+                                    paqueteRecepcion.getOffset(),
+                                    paqueteRecepcion.getLength(),
+                                    StandardCharsets.UTF_8
+                            ).trim();
+
+                            String[] p = respuesta.split("\\|", 3);
+                            if (p.length == 3 && "EMOTE".equalsIgnoreCase(p[0]))
+                            {
+                                alRecibirEmote.accept(p[1] + " -> " + p[2]);
+                            }
+                            paqueteRecepcion.setLength(bufferRecepcion.length);
+                        } catch (SocketTimeoutException ste)
+                        {
+                            //Timeout normal para revisar la bandera jugando
+                        }
+                    }
+                } catch (IOException ioe)
+                {
+                    if (jugando)
+                    {
+                        System.err.println("Error en canal UDP de emojis: " + ioe.getMessage());
+                    }
+                }
+            });
+            hiloEmojis.start();
+        }
+
+        private void enviarEmoji(String usuario, String codigo)
+        {
+            enviarPaqueteUdp("EMOTE|" + usuario + "|" + codigo);
+        }
+
+        private void enviarPaqueteUdp(String texto)
+        {
+            if (socketEmojis == null || socketEmojis.isClosed())
+            {
+                return;
+            }
+            try
+            {
+                InetAddress hostServer = InetAddress.getByName(obtenerServidorHost());
+                byte[] datosEnvio = texto.getBytes(StandardCharsets.UTF_8);
+                DatagramPacket paqueteEnvio = new DatagramPacket(
+                        datosEnvio,
+                        datosEnvio.length,
+                        hostServer,
+                        PUERTO_UDP
+                );
+                socketEmojis.send(paqueteEnvio);
+            } catch (IOException ioe)
+            {
+                System.err.println("Error al enviar datagrama UDP: " + ioe.getMessage());
+            }
         }
 
         private void detener()
         {
             jugando = false;
+            if (socketEmojis != null && !socketEmojis.isClosed())
+            {
+                socketEmojis.close();
+            }
         }
     }
 }
